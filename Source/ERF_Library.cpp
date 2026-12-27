@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <exception>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -67,11 +68,44 @@ struct ERFInstance
     AMReX* amrex_instance = nullptr;
     std::unique_ptr<ERF> erf;
 
+    // Reject what the five variables of a state, or the right-hand side of the dycore,
+    // cannot represent (the scope of ERF_Library.H)
     void check () const
     {
+        const SolverChoice& sc = ERF::solverChoice;
         require(erf->maxLevel() == 0, "ERF library: only one level (amr.max_level = 0)");
-        require(ERF::solverChoice.moisture_type == MoistureType::None,
+        require(sc.compressibility_type[0] == CompressibilityType::FullyCompressible,
+                "ERF library: only erf.compressibility_type = FullyCompressible");
+        require(sc.moisture_type == MoistureType::None,
                 "ERF library: no moisture model (erf.moisture_model = None)");
+        require(!sc.turbChoice[0].use_tke,
+                "ERF library: no turbulence closure with a prognostic TKE");
+        require(sc.terrain_type != TerrainType::MovingFittedMesh &&
+                sc.terrain_type != TerrainType::EB,
+                "ERF library: no moving terrain and no embedded boundaries");
+        require(sc.rad_type == RadiationType::None, "ERF library: no radiation model");
+        require(sc.lsm_type == LandSurfaceType::None, "ERF library: no land-surface model");
+        for (OrientationIter oit; oit; ++oit) {
+            require(erf->phys_bc_type[oit()] != ERF_BC::surface_layer,
+                    "ERF library: no surface_layer boundaries");
+        }
+        require(!erf->force_restore_land.active(), "ERF library: no force-restore land model");
+        require(sc.windfarm_type == WindFarmType::None, "ERF library: no wind farm model");
+        require(!erf->ibseb_params.enable,
+                "ERF library: no immersed surface energy balance");
+#ifdef ERF_USE_MOVING_BODIES
+        require(!erf->m_structure_model, "ERF library: no structures");
+#endif
+        require(!sc.turbChoice[0].uses_shoc_family(), "ERF library: no SHOC");
+        require(!(sc.turbChoice[0].pbl_type == PBLType::MYNNEDMF &&
+                  sc.turbChoice[0].mynnedmf_tendencies),
+                "ERF library: no MYNN-EDMF tendencies");
+        require(!sc.use_perturbation(0), "ERF library: no turbulent inflow perturbations");
+        require(!sc.use_real_bcs, "ERF library: no lateral boundary data of real cases");
+        require(!(sc.custom_rhotheta_forcing && sc.custom_rhotheta_forcing_after_step),
+                "ERF library: no rho theta forcing after the step");
+        require(!sc.dampingChoice.w_damping && !sc.rayleigh_implicit_w(0),
+                "ERF library: no w damping and no implicit Rayleigh damping of w");
     }
 
     // Copy the cells of the boxes of this rank between a state and the components comps of
@@ -200,6 +234,30 @@ struct ERFInstance
                 std::to_string(dt) + " (set erf.fixed_dt, below the limit of erf.cfl)");
     }
 
+    // While it lives, Advance only fills f, with all vertical diffusion explicit: an implicit
+    // part would make f depend on dt.  Its end undoes this and the swap of the states in
+    // Advance, also after an error.
+    struct RightHandSideOnly
+    {
+        RightHandSideOnly (ERF& a_erf, Vector<MultiFab>& f)
+            : erf(a_erf), vert_implicit_fac(ERF::solverChoice.vert_implicit_fac[0])
+        {
+            for (auto& fac : ERF::solverChoice.vert_implicit_fac[0]) { fac = 0; }
+            erf.m_rhs_only = &f;
+        }
+        ~RightHandSideOnly ()
+        {
+            erf.m_rhs_only = nullptr;
+            ERF::solverChoice.vert_implicit_fac[0] = vert_implicit_fac;
+            std::swap(erf.vars_old[0], erf.vars_new[0]);
+        }
+        RightHandSideOnly (const RightHandSideOnly&) = delete;
+        RightHandSideOnly& operator= (const RightHandSideOnly&) = delete;
+
+        ERF& erf;
+        const Vector<Real> vert_implicit_fac;
+    };
+
     void rhs (const double* u, double t, double dt, double* dudt)
     {
         set_state(u, t);
@@ -217,10 +275,10 @@ struct ERFInstance
         }
         for (auto& mf : f) { mf.setVal(0); }
 
-        erf->m_rhs_only = &f;
-        erf->Advance(0, t, dt, erf->istep[0], 1);
-        erf->m_rhs_only = nullptr;
-        std::swap(erf->vars_old[0], erf->vars_new[0]);
+        {
+            const RightHandSideOnly only(*erf, f);
+            erf->Advance(0, t, dt, erf->istep[0], 1);
+        }
 
         to_state({&f[IntVars::cons], &f[IntVars::cons], &f[IntVars::xmom], &f[IntVars::ymom],
                   &f[IntVars::zmom]},

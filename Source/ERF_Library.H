@@ -6,9 +6,21 @@
  *  program sets up a simulation on its own MPI communicator, takes time steps, reads and
  *  writes the state, and evaluates the right-hand side of the dycore.
  *
- *  Scope: one simulation at a time, one level, no moisture.  MPI must be initialized by the
- *  caller, which also finalizes it.  Functions return 0 on success; otherwise
- *  ERFLibraryError() gives the message.
+ *  Scope: one simulation at a time.  MPI must be initialized by the caller, which also
+ *  finalizes it.  Functions return 0 on success; otherwise ERFLibraryError() gives the
+ *  message.
+ *
+ *  A state is the five variables below, so ERFLibraryCreate rejects what they or the
+ *  right-hand side of the dycore cannot represent: more than one level, a level that is not
+ *  FullyCompressible, moisture, a turbulence closure with a prognostic TKE, moving terrain
+ *  and embedded boundaries, radiation, land-surface and surface-layer models, forest
+ *  restore, wind farms, immersed surface energy balance, structures, SHOC and MYNN-EDMF
+ *  tendencies, turbulent inflow perturbations, lateral boundary data from real cases,
+ *  rho theta forcing after the step, w damping and implicit Rayleigh damping of w.
+ *
+ *  Other conserved variables (passive scalars) are not part of a state: they keep their
+ *  values when a state is set, and have no right-hand side here.  The damping of the
+ *  acoustic substeps (beta_s, beta_d) acts in time steps only.
  *
  *  A state holds, box after box of this rank (ERFLibraryBoxes), the ERF_LIBRARY_NVARS
  *  variables one after the other: density, density times potential temperature, and the x, y
@@ -64,7 +76,8 @@ int ERFLibrarySetState (ERFInstance* instance, const double* u, double t);
 int ERFLibraryStep (ERFInstance* instance, double dt);
 
 /** The time derivative dudt of the state u at time t: the right-hand side of the dycore
- *  without acoustic substepping.  dt: the time step of the terms that use one.  The state of
+ *  without acoustic substepping, with all vertical diffusion explicit (erf.vert_implicit_fac
+ *  is taken as 0 in this call).  dt: the time step of the terms that use one.  The state of
  *  the simulation is replaced by u.  Collective. */
 int ERFLibraryRHS (ERFInstance* instance, const double* u, double t, double dt, double* dudt);
 

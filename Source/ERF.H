@@ -138,12 +138,12 @@ class SBMStateManager;
 class SBMTransport;
 }
 
+// The simulation of the C interface (ERF_Library.cpp)
+struct ERFInstance;
+
 /**
  * Main class in ERF code, instantiated from main.cpp
 */
-
-// The simulation of the C interface (ERF_Library.cpp)
-struct ERFInstance;
 
 class ERF
     : public amrex::AmrCore

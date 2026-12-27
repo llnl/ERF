@@ -635,6 +635,10 @@ CMake can also generate makefiles for the Ninja build system for faster compilat
      - Enables Fortran bridge for WDM6 microphysics (requires ``ERF_PRECISION=DOUBLE``)
      - OFF
      - ON/OFF
+   * - ``ERF_ENABLE_LIBRARY``
+     - Builds the shared library ``liberf``, with the C interface of ``Source/ERF_Library.H``: another program sets up a simulation on its MPI communicator, takes time steps, reads and writes the state, and evaluates the right-hand side of the dycore
+     - OFF
+     - ON/OFF
    * - ``ERF_ENABLE_TESTS``
      - Enables CTest test suite
      - OFF
