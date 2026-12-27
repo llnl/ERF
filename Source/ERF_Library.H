@@ -13,8 +13,8 @@
  *  A state is the five variables below, so ERFLibraryCreate rejects what they or the
  *  right-hand side of the dycore cannot represent: more than one level, a level that is not
  *  FullyCompressible, moisture, a turbulence closure with a prognostic TKE, moving terrain
- *  and embedded boundaries, radiation, land-surface and surface-layer models, forest
- *  restore, wind farms, immersed surface energy balance, structures, SHOC and MYNN-EDMF
+ *  and embedded boundaries, radiation, land-surface and surface-layer models,
+ *  force-restore land, wind farms, immersed surface energy balance, structures, SHOC and MYNN-EDMF
  *  tendencies, turbulent inflow perturbations, lateral boundary data from real cases,
  *  rho theta forcing after the step, w damping and implicit Rayleigh damping of w.
  *
