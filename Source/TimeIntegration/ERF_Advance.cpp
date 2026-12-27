@@ -433,6 +433,8 @@ ERF::Advance (int lev, double time, double dt_lev, int iteration, int /*ncycle*/
                    cc_source, xmom_source, ymom_source, zmom_source, buoyancy,
                    Geom(lev), dt_lev, time);
 
+    if (m_rhs_only != nullptr) { return; }
+
     // **************************************************************************************
     // Tests on the reasonableness of the solution after the dycore
     // **************************************************************************************

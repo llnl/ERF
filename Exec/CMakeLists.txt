@@ -1,7 +1,7 @@
 set(erf_lib_name erf_srclib)
 
 add_library(${erf_lib_name} OBJECT)
-if (BUILD_SHARED_LIBS)
+if (BUILD_SHARED_LIBS OR ERF_ENABLE_LIBRARY)
   set_target_properties(${erf_lib_name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
@@ -39,3 +39,15 @@ if(ERF_ENABLE_TOOLS)
 endif()
 
 endif() # NOT ERF_BUILD_LIBRARY_ONLY
+
+# The shared library with the C interface of ERF_Library.H, on the problems of ERF_Prob.cpp
+if(ERF_ENABLE_LIBRARY)
+  add_library(erf_library SHARED
+    ${PROJECT_SOURCE_DIR}/Exec/ERF_Prob.cpp
+    ${PROJECT_SOURCE_DIR}/Source/ERF_Library.cpp
+    ${PROJECT_SOURCE_DIR}/Source/main.cpp)
+  set_target_properties(erf_library PROPERTIES OUTPUT_NAME erf)
+  target_compile_definitions(erf_library PRIVATE ERF_LIBRARY_BUILD)
+  target_include_directories(erf_library PRIVATE ${PROJECT_SOURCE_DIR}/Exec)
+  build_erf_exe(erf_library NO_ERF_MAIN)
+endif()

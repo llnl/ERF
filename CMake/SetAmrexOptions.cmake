@@ -1,7 +1,7 @@
 #Set amrex options
 set(USE_XSDK_DEFAULTS OFF)
 set(AMReX_SPACEDIM "${ERF_DIM}" CACHE STRING "Number of physical dimensions" FORCE)
-set(AMReX_PIC OFF)
+set(AMReX_PIC ${ERF_ENABLE_LIBRARY})
 set(AMReX_MPI ${ERF_ENABLE_MPI})
 set(AMReX_OMP ${ERF_ENABLE_OPENMP})
 set(AMReX_PRECISION "${ERF_PRECISION}" CACHE STRING "Floating point precision" FORCE)

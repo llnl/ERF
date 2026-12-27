@@ -149,6 +149,7 @@ option(ERF_ENABLE_NETCDF "Enable NetCDF IO" OFF)
 option(ERF_ENABLE_HDF5 "Enable HDF5 IO" ${ERF_ENABLE_NETCDF})
 option(ERF_ENABLE_PARTICLES "Enable Lagrangian particles" OFF)
 option(ERF_ENABLE_FCOMPARE "Enable building fcompare when not testing" OFF)
+option(ERF_ENABLE_LIBRARY "Build the shared library with the C interface of ERF_Library.H" OFF)
 option(ERF_EXCLUDE_PLOTFILE_TOOLS_FROM_ALL
   "Skip bundled AMReX plotfile tools in the default build (compile-only CI)" OFF)
 set(ERF_PRECISION "DOUBLE" CACHE STRING "Floating point precision SINGLE or DOUBLE")

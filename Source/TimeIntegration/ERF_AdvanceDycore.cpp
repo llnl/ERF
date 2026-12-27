@@ -855,6 +855,13 @@ void ERF::advance_dycore (int level,
 #include "ERF_TI_slow_rhs_pre.H"
 #include "ERF_TI_slow_rhs_post.H"
 
+    // Only the right-hand side at old_time was asked for (ERF_Library.cpp)
+    if (m_rhs_only != nullptr) {
+        slow_rhs_fun_pre(*m_rhs_only, state_old, state_old, old_time, old_time,
+                         old_time + dt_advance, 0);
+        return;
+    }
+
     // ***************************************************************************************
     // Setup the integrator and integrate for a single timestep
     // **************************************************************************************

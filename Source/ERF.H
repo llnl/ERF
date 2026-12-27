@@ -142,6 +142,9 @@ class SBMTransport;
  * Main class in ERF code, instantiated from main.cpp
 */
 
+// The simulation of the C interface (ERF_Library.cpp)
+struct ERFInstance;
+
 class ERF
     : public amrex::AmrCore
 {
@@ -1781,6 +1784,12 @@ public:
     void SampleA2OPrecipAccumulation (amrex::MultiFab& accum_2d, int lev = 0) const;
 
 private:
+
+    friend struct ::ERFInstance;
+
+    // Set by ERF_Library.cpp: Advance then only puts the right-hand side of the dycore at
+    // the old time here, without advancing the state
+    amrex::Vector<amrex::MultiFab>* m_rhs_only = nullptr;
 
     ///////////////////////////
     // private member functions

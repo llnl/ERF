@@ -221,6 +221,9 @@ extern "C" void erf_flush_fortran_units ();
 static void erf_flush_fortran_units () {}
 #endif
 
+// The library (ERF_Library.cpp) takes add_par from here and has no main program
+#ifndef ERF_LIBRARY_BUILD
+
 /**
  * Make a run that leaves through exit() before amrex::Finalize report failure.
  *
@@ -419,3 +422,5 @@ auto finalize_mpi_and_return = [](int code) {
     MPI_Finalize();
 #endif
 }
+
+#endif // ERF_LIBRARY_BUILD
