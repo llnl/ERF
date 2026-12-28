@@ -378,6 +378,14 @@ List of Parameters
 |                                    | starts, whatever this is (see                            | regridding)        |                  |
 |                                    | :ref:`sec:nested-wrfinput`)                              |                    |                  |
 +------------------------------------+----------------------------------------------------------+--------------------+------------------+
+| **erf.regrid_keep_file_maps**      | a level with a wrfinput file of its own keeps that       | Boolean            | false            |
+|                                    | file's terrain, map factors, land and position maps, and |                    |                  |
+|                                    | the cells a regrid adds take them from there, not from   |                    |                  |
+|                                    | the coarser level. The level must start on the whole     |                    |                  |
+|                                    | region of its file; the maps are in the checkpoint. Used |                    |                  |
+|                                    | with a level that follows the fire                       |                    |                  |
+|                                    | (:ref:`sec:FireCoupling`)                                |                    |                  |
++------------------------------------+----------------------------------------------------------+--------------------+------------------+
 | **amr.regrid_on_restart**          | should we regrid immediately after restarting            | 0 or 1             | 0                |
 +------------------------------------+----------------------------------------------------------+--------------------+------------------+
 | **amr.regrid_level_0_on_restart**  | should we regrid level immediately after restarting      | Boolean            | false            |
@@ -5219,6 +5227,14 @@ List of Parameters
 |                             | ``off`` skips the check (:ref:`sec:NoahMPModel`)         |                    |                  |
 +-----------------------------+----------------------------------------------------------+--------------------+------------------+
 
+With ``erf.noahmp_land_from_level0 = true`` (default false) every finer level takes its
+land state and its heat and moisture fluxes from level 0's Noah-MP, also when it has a
+wrfinput file, and its friction velocity from its own wind and roughness. In stable air
+z/L is held where the prescribed-flux functions hold it, at the largest downward heat flux
+the wind can carry. With one ``erf.most.roughness_file_name`` the finer levels keep the
+file's roughness, also after a regrid. A level with a wrfinput file that regrids needs this
+input, since a level that runs its own Noah-MP cannot be remade.
+
 .. note::
 
    Noah-MP requires ``USE_NOAHMP=TRUE`` at build time. See :ref:`CouplingToNoahMP` for details.
@@ -5723,7 +5739,8 @@ Notes
   ``erf.rad_cons_lat`` (in [-90, 90]),
   ``erf.radiation.surface_albedo_sw`` (in [0, 1], default 0.3) and
   ``erf.radiation.surface_emissivity_lw`` (in [0, 1], default 0.99); a value outside its range
-  stops the run. ``erf.radiation.surface_albedo_sw_diffuse``, a land-surface, urban or surface
+  stops the run. ``erf.radiation.surface_albedo_sw_diffuse``,
+  ``erf.radiation.seb_albedo_sun_angle``, a land-surface, urban or surface
   model, and the topographic correction stop the run with the ground. The ground holds the
   down fluxes between RRTMGP calls and forms its net radiation at every step.
 
@@ -6341,6 +6358,46 @@ atmospheric cell), ``start_datetime`` and the
 |                                                    | plotfile. false: the albedo is surface_albedo_sw in every  |                    |                  |
 |                                                    | column                                                     |                    |                  |
 +----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
+| **erf.radiation.seb_albedo_saturated**             | Shortwave albedo of the bare soil of the force-restore     | Real [0,           | not given        |
+|                                                    | ground when its surface layer is saturated. When given,    | surface_albedo_sw) |                  |
+|                                                    | surface_albedo_sw is the albedo of the dry soil, and at    |                    |                  |
+|                                                    | every step the bare soil of each land column takes         |                    |                  |
+|                                                    | min(seb_albedo_saturated + max(0.11 - 0.40 theta, 0),      |                    |                  |
+|                                                    | surface_albedo_sw), with theta the liquid and frozen water |                    |                  |
+|                                                    | of its surface layer (Noah-MP). With seb_vegetation_type   |                    |                  |
+|                                                    | the vegetated fraction keeps surface_albedo_sw. The snow   |                    |                  |
+|                                                    | of seb_snow_enable is blended onto the result. The soil    |                    |                  |
+|                                                    | gets no brighter than seb_albedo_saturated + 0.11 (a NOTE  |                    |                  |
+|                                                    | says so when surface_albedo_sw is above that). Water       |                    |                  |
+|                                                    | columns and building footprints keep surface_albedo_sw.    |                    |                  |
+|                                                    | The soil water starts from seb_q_sfc_default and restores  |                    |                  |
+|                                                    | to seb_q_deep_default, both 0 unless set (a NOTE says so). |                    |                  |
+|                                                    | With the TwoStream model (with sw_enabled) and with        |                    |                  |
+|                                                    | RRTMGP. Needs seb_prognostic_enable and                    |                    |                  |
+|                                                    | seb_use_radiation_fluxes; not with seb_albedo_from_file,   |                    |                  |
+|                                                    | surface_albedo_sw_diffuse or a land-surface model; the run |                    |                  |
+|                                                    | stops otherwise, and on a value out of range. Output:      |                    |                  |
+|                                                    | seb_albedo in the 2D plotfile. Not given: the albedo does  |                    |                  |
+|                                                    | not depend on the soil water                               |                    |                  |
++----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
+| **erf.radiation.seb_albedo_sun_angle**             | The snow-free albedo of the land columns for the direct    | Boolean            | false            |
+|                                                    | beam depends on the height of the sun: it is the diffuse   |                    |                  |
+|                                                    | albedo (surface_albedo_sw, the map of seb_albedo_from_file |                    |                  |
+|                                                    | or the soil of seb_albedo_saturated) times 2.14 / (1 +     |                    |                  |
+|                                                    | 1.48 mu), at most 1, with mu the cosine of the solar       |                    |                  |
+|                                                    | zenith angle (Yang et al. 2008). The snow of               |                    |                  |
+|                                                    | seb_snow_enable is blended onto both. Water columns and    |                    |                  |
+|                                                    | building footprints keep one albedo. Needs the TwoStream   |                    |                  |
+|                                                    | model with sw_enabled, seb_prognostic_enable,              |                    |                  |
+|                                                    | seb_use_radiation_fluxes and surface_albedo_sw at most     |                    |                  |
+|                                                    | 1/2.14 = 0.467; with seb_albedo_from_file the file must    |                    |                  |
+|                                                    | hold ALBBCK (a WARNING counts its land columns above       |                    |                  |
+|                                                    | 0.467); not with surface_albedo_sw_diffuse, erf.slope_rad  |                    |                  |
+|                                                    | or a land-surface model; the run stops otherwise. Output:  |                    |                  |
+|                                                    | seb_albedo (the diffuse albedo) and seb_albedo_dir (the    |                    |                  |
+|                                                    | direct one) in the 2D plotfile. false: one albedo for the  |                    |                  |
+|                                                    | direct and the diffuse light                               |                    |                  |
++----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
 | **erf.radiation.seb_emissivity_from_file**         | The longwave emissivity of the ground of every column,     | Boolean            | false            |
 |                                                    | land and water, is taken from EMISS of the wrfinput file   |                    |                  |
 |                                                    | in place of the one value surface_emissivity_lw. A         |                    |                  |
@@ -6397,14 +6454,20 @@ atmospheric cell), ``start_datetime`` and the
 +----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
 | **erf.radiation.seb_vegetation_type**              | Noah-MP land-use category (modified IGBP MODIS;            | Integer 1-20 but   | 0                |
 |                                                    | ERF_NoahMPVegetationTable.H). The vegetated fraction       | not 13, 15-17, 20, |                  |
-|                                                    | transpires through Noah's big-leaf Jarvis canopy           | 0 = unset          |                  |
-|                                                    | resistance on Noah-MP's RS, RGL, HS, TOPT, RSMAX and the   |                    |                  |
+|                                                    | transpires through a big-leaf canopy resistance            | 0 = unset          |                  |
+|                                                    | (seb_stomatal_resistance) on Noah-MP's parameters and the  |                    |                  |
 |                                                    | leaf area index; the rest evaporates through Noah-MP's     |                    |                  |
 |                                                    | bare-soil resistance. Needs                                |                    |                  |
 |                                                    | seb_surface_layer_uses_moisture and seb_soil_type. 13,     |                    |                  |
 |                                                    | 15, 16, 17 and 20 (urban, snow and ice, barren, water,     |                    |                  |
 |                                                    | barren tundra) have no vegetation in the table (LAI 0 all  |                    |                  |
 |                                                    | year) and stop at start-up: leave it at 0 for bare land    |                    |                  |
++----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
+| **erf.radiation.seb_stomatal_resistance**          | Stomatal model of the canopy resistance: jarvis (factors on| jarvis, ball_berry | jarvis           |
+|                                                    | RS, Noah-MP's option 2) or ball_berry (photosynthesis and  |                    |                  |
+|                                                    | humidity, Noah-MP's option 1 and its default, on VCMX25, MP|                    |                  |
+|                                                    | and TMIN; ERF_BallBerry.H). Used only with                 |                    |                  |
+|                                                    | seb_vegetation_type; giving it otherwise stops at start-up |                    |                  |
 +----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
 | **erf.radiation.seb_soil_type_from_file**          | Each land column takes the soil category of the wrfinput   | Boolean            | false            |
 |                                                    | file's ISLTYP in place of seb_soil_type for its surface    |                    |                  |
@@ -6419,7 +6482,8 @@ atmospheric cell), ``start_datetime`` and the
 +----------------------------------------------------+------------------------------------------------------------+--------------------+------------------+
 | **erf.radiation.seb_vegetation_type_from_file**    | Each land column takes the land-use category of the        | Boolean            | false            |
 |                                                    | wrfinput file's IVGTYP in place of seb_vegetation_type for |                    |                  |
-|                                                    | its canopy: RS, RSMAX, RGL, TOPT and HS; 13, 15, 16, 17    |                    |                  |
+|                                                    | its canopy: RS, RSMAX, RGL, TOPT and HS (ball_berry:       |                    |                  |
+|                                                    | VCMX25, MP and TMIN); 13, 15, 16, 17                       |                    |                  |
 |                                                    | and 20 give the column no vegetation (bare ground). Needs  |                    |                  |
 |                                                    | seb_surface_layer_uses_moisture, seb_vegetation_type       |                    |                  |
 |                                                    | (seb_vegetation_fraction and seb_leaf_area_index stay one  |                    |                  |

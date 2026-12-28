@@ -280,7 +280,12 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``Radiation``
      - ``1``
      - ``FillMinus999WhenUnavailable``
-     - Shortwave albedo of the ground as the two-stream surface energy balance holds it: erf.radiation.surface_albedo_sw, or the wrfinput map with erf.radiation.seb_albedo_from_file; after the first sweep with the snow of erf.radiation.seb_snow_enable
+     - Shortwave albedo of the ground as the two-stream surface energy balance holds it: erf.radiation.surface_albedo_sw, or the wrfinput map with erf.radiation.seb_albedo_from_file; after the first sweep with the soil water of erf.radiation.seb_albedo_saturated and the snow of erf.radiation.seb_snow_enable; with erf.radiation.seb_albedo_sun_angle that for diffuse light (seb_albedo_dir is that for the direct beam)
+   * - ``seb_albedo_dir``
+     - ``Radiation``
+     - ``1``
+     - ``FillMinus999WhenUnavailable``
+     - Shortwave albedo of the ground for the direct beam with erf.radiation.seb_albedo_sun_angle: seb_albedo without its snow times 2.14 / (1 + 1.48 mu), at most 1, for a sun of zenith cosine mu > 0, with the snow of erf.radiation.seb_snow_enable blended onto it; seb_albedo on water, on a building footprint, without sun and until the first radiation call after a start, restart or regrid
    * - ``seb_emissivity``
      - ``Radiation``
      - ``1``
@@ -385,7 +390,7 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``Radiation``
      - ``s/m``
      - ``FillMinus999WhenUnavailable``
-     - Canopy resistance to transpiration of the two-stream surface energy balance without its vapor-deficit factor, as last handed to the surface layer (1e6 without vegetation)
+     - Canopy resistance to transpiration of the two-stream surface energy balance without its vapor-deficit factor, as last handed to the surface layer, or with erf.radiation.seb_stomatal_resistance = ball_berry the whole resistance as the surface layer last formed it (1e6 without vegetation, and on water with ball_berry)
    * - ``seb_soil_resistance``
      - ``Radiation``
      - ``s/m``
@@ -400,7 +405,7 @@ configuration and runtime details that cannot be inferred from metadata alone.
      - ``Radiation``
      - ``1/(kg/kg)``
      - ``FillMinus999WhenUnavailable``
-     - Vapor-deficit parameter HS of the canopy resistance of the two-stream surface energy balance, as last handed to the surface layer (0 without vegetation)
+     - Vapor-deficit parameter HS of the canopy resistance of the two-stream surface energy balance, as last handed to the surface layer (0 without vegetation or with erf.radiation.seb_stomatal_resistance = ball_berry)
    * - ``seb_sw_down``
      - ``Radiation``
      - ``W/m^2``

@@ -6,6 +6,7 @@
 
 #include "ERF_SurfaceLayer.H"
 #include "ERF_SurfaceMoisture.H"
+#include "ERF_BallBerry.H"
 #include "ERF_Wstar.H"
 #include "ERF_GTestSurfaceLayerCommon.H"
 
@@ -22,6 +23,7 @@
 #include <filesystem>
 #include <initializer_list>
 #include <fstream>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <string>
@@ -1072,6 +1074,70 @@ TEST(SurfaceLayer, SkinMoistureFormIsPerLevel)
     qsurf->setVal(Real(-1.0));
     layer->fill_qsurf_with_skin_moisture(0, fields.cons, z_phys_nd);
     EXPECT_GT(qsurf->max(0), Real(0.02));
+}
+
+// Motivation: with Ball-Berry stomata the surface layer forms the canopy resistance itself,
+// from the leaf components and its own temperature, pressure and humidity, uses it in the
+// surface mixing ratio and writes it back. The Jarvis component must then not matter.
+TEST(SurfaceLayer, BallBerryCanopyResistanceIsFormedAndWrittenBack)
+{
+    using namespace erf_surface_moisture;
+    const std::string prefix = "unit_surface_layer_ball_berry";
+    ScopedSurfaceLayerParams params(prefix.c_str());
+    const Orientation face(Direction::z, Orientation::low);
+    SurfaceLayerFields fields(make_qsurf_geometry(), true);
+    auto layer = fields.prepare_layer(face, active_faces({face}), prefix, true, false);
+    constexpr Real q_air = Real(0.012);
+    const Real t_skin = Real(300.0);
+    fields.set_surface_cell_pressure(Real(1.0e5), q_air);
+
+    MultiFab* qsurf = layer->get_q_surf(0);
+    MultiFab skin(qsurf->boxArray(), qsurf->DistributionMap(), 1, qsurf->nGrowVect());
+    skin.setVal(t_skin);
+    MultiFab moisture(qsurf->boxArray(), qsurf->DistributionMap(), NumComponents,
+                      qsurf->nGrowVect());
+    moisture.setVal(Real(1.0));
+    moisture.setVal(Real(1.0), VegetationFraction, 1);
+    moisture.setVal(no_flux_resistance, CanopyResistanceWithoutVPD, 1);
+    moisture.setVal(no_flux_resistance, SoilResistance, 1);
+    moisture.setVal(Real(0.0), VaporDeficitParameter, 1);
+    moisture.setVal(Real(20.0), LeafCapacity, 1);
+    moisture.setVal(Real(9.0), LeafSlope, 1);
+    moisture.setVal(Real(200.0), LeafLight, 1);
+    moisture.setVal(Real(2.0), LeafAreaIndex, 1);
+    moisture.setVal(Real(273.0), LeafMinTemperature, 1);
+    layer->get_mac_avg_ptr(0, 4)->setVal(q_air);      // reference-height mixing ratio
+    layer->get_mac_avg_ptr(0, 6)->setVal(Real(5.0));  // wind speed
+    layer->get_u_star(0)->setVal(Real(0.3));
+    layer->get_olen(0)->setVal(Real(1.0e30));
+    std::unique_ptr<MultiFab> z_phys_nd;
+
+    layer->set_skin_temperature(0, &skin);
+    layer->set_skin_moisture(0, &moisture, true, nullptr, &moisture);
+    layer->fill_qsurf_with_skin_moisture(0, fields.cons, z_phys_nd);
+    const Real r_c = moisture.max(CanopyResistanceWithoutVPD);
+    EXPECT_EQ(moisture.min(CanopyResistanceWithoutVPD), r_c);
+
+    // The same leaf in air at the cell's temperature and about its pressure. The surface
+    // pressure adds the weight of half a cell, so the match is to 1 %.
+    Real q_sat = Real(0.0);
+    erf_qsatw(t_skin, Real(1000.0), q_sat, SolverChoice::saturation_method);
+    const Real rho = fields.cons.max(Rho_comp);
+    const Real t_air = getTgivenRandRTh(rho, fields.cons.max(RhoTheta_comp), q_air);
+    const erf_ball_berry::Leaf leaf{Real(200.0), t_skin, t_air, Real(1.0e5),
+                                    erf_ball_berry::leaf_relative_humidity(q_air, q_sat, RdoRv),
+                                    Real(20.0), Real(9.0), Real(273.0)};
+    const Real expected = erf_ball_berry::canopy_resistance(leaf, Real(2.0), no_flux_resistance);
+    EXPECT_NEAR(r_c, expected, Real(0.01) * expected);
+
+    // The mixing ratio is that of a Jarvis canopy with the resistance written back and no
+    // vapor-deficit parameter.
+    const Real q_ball_berry = qsurf->max(0);
+    EXPECT_GT(q_ball_berry, q_air + Real(1.0e-4));
+    layer->set_skin_moisture(0, &moisture, true);
+    qsurf->setVal(Real(-1.0));
+    layer->fill_qsurf_with_skin_moisture(0, fields.cons, z_phys_nd);
+    EXPECT_EQ(qsurf->max(0), q_ball_berry);
 }
 
 // Motivation: a terrain-following z-high boundary must use the local upper
@@ -2962,4 +3028,65 @@ TEST(SurfaceLayer, ConstantAndCoupledSurfaceCurrentsAreRejectedTogether)
                              Real(0.0), false, RdoCp, false, true);
     }, "cannot be combined");
     pp.remove("most.surface_current");
+}
+
+// Motivation: with erf.noahmp_land_from_level0 a finer level keeps its roughness, but a regrid
+// interpolated it from level 0's z0, which the land model's stress has replaced by then, so the
+// drag of the whole level changed. It must be the file's roughness every time.
+TEST(SurfaceLayer, FinerLevelKeepsTheFilesRoughnessWhenItIsMadeAgain)
+{
+    using namespace erf_surface_layer_test;
+    SurfaceLayerFields coarse;
+    const IntVect rr(2, 2, 1);
+    SurfaceLayerFields fine(amrex::refine(coarse.geom, rr), false, RhoQ1_comp + 1,
+                            BoxArray(amrex::refine(coarse.domain, rr)));
+
+    const std::string fname =
+        erf_gtest_temp_path("erf_surface_layer_finer_z0_" + std::to_string(sizeof(Real))).string() + ".txt";
+    if (ParallelDescriptor::IOProcessor()) {
+        std::ofstream f(fname);
+        f << std::setprecision(17);
+        // enough points for a domain whose indices do not start at 0, as this one's
+        for (int j = 0; j <= coarse.domain.bigEnd(1) + 1; ++j) {
+            for (int i = 0; i <= coarse.domain.bigEnd(0) + 1; ++i) {
+                f << coarse.geom.ProbLo(0) + i*coarse.geom.CellSize(0) << " "
+                  << coarse.geom.ProbLo(1) + j*coarse.geom.CellSize(1) << " 0.2\n";
+            }
+        }
+    }
+    ParallelDescriptor::Barrier();
+
+    const std::string prefix = "surface_layer_finer_z0_test";
+    ParmParse pp(prefix);
+    pp.add("most.surf_temp", test_surface_temperature);
+    pp.add("most.zref", Real(0.5) * coarse.geom.CellSize(2));
+    pp.add("most.roughness_file_name", fname);
+
+    for (const bool land_from_level0 : {true, false}) {
+        ParmParse("erf").add("noahmp_land_from_level0", land_from_level0);
+        Vector<Geometry> geoms{coarse.geom, fine.geom};
+        Vector<std::unique_ptr<MultiFab>> no_qv(2), z_phys_nd(2);
+        bool rotate = false;
+        const Orientation zlo(Direction::z, Orientation::low);
+        SurfaceLayer layer(zlo, geoms, rotate, prefix, no_qv, z_phys_nd, Vector<Vector<Real>>{},
+                           MeshType::ConstantDz, TerrainType::None, TurbChoice{}, RdoCp,
+                           0.0, 0.0, 0.0, Vector<const eb_*>{}, nullptr, false);
+        layer.set_surface_layer_faces(active_faces({zlo}));
+        std::unique_ptr<MultiFab> no_qr;
+        auto make = [&] (int lev, SurfaceLayerFields& f) {
+            layer.make_SurfaceLayer_at_level(lev, 2, f.state, f.theta, no_qv[lev], no_qr, z_phys_nd[lev],
+                                             nullptr, nullptr, nullptr, {}, {}, {}, {}, f.sst_data, f.tsk_data, f.lmask);
+        };
+        make(0, coarse);
+        make(1, fine);
+        EXPECT_NEAR(layer.get_z0(1)->min(0), 0.2, 1.0e-6);
+        layer.get_z0(0)->setVal(Real(0.3));   // what the land model's stress gives on level 0
+        make(1, fine);                        // a regrid
+        const double expected = land_from_level0 ? 0.2 : 0.3;   // off: as before, level 0's own z0
+        EXPECT_NEAR(layer.get_z0(1)->min(0), expected, 1.0e-6);
+        EXPECT_NEAR(layer.get_z0(1)->max(0), expected, 1.0e-6);
+        ParmParse("erf").remove("noahmp_land_from_level0");
+    }
+    ParallelDescriptor::Barrier();
+    if (ParallelDescriptor::IOProcessor()) { std::remove(fname.c_str()); }
 }

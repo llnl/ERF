@@ -66,6 +66,16 @@ AMREX_ENUM(TauModel, PerLayer, Mass);
 AMREX_ENUM(SEBTurbulentFluxSource, SurfaceLayer, Defaults);
 
 /**
+ * @brief The stomatal model of the canopy resistance (erf.radiation.seb_stomatal_resistance).
+ *
+ * - Jarvis: factors for light, temperature, vapor deficit and soil water on RS, the form of
+ *   Noah-MP's canopy-resistance option 2 (ERF_SimplifiedSEB.H).
+ * - BallBerry: conductance from photosynthesis and humidity, Noah-MP's option 1, its default
+ *   (ERF_BallBerry.H).
+ */
+AMREX_ENUM(SEBStomatalResistance, Jarvis, BallBerry);
+
+/**
  * @brief Where the force-restore surface takes its rain from (ERF_ForceRestoreHydrology.H).
  *
  * - None: no rain reaches the soil (the balance as before).
@@ -549,6 +559,30 @@ public:
   bool seb_albedo_from_file = false;
 
   /**
+   * @brief Broadband shortwave albedo of the bare soil when it is saturated [1]
+   * (ERF_SEBSurfaceAlbedo.H). When given, surface_albedo_sw is the albedo of the dry soil,
+   * and the bare soil of each land column takes Noah-MP's
+   * min(seb_albedo_saturated + max(0.11 - 0.40 theta, 0), surface_albedo_sw) at every step,
+   * with theta the liquid and frozen water of the surface layer. With seb_vegetation_type
+   * the vegetated fraction keeps surface_albedo_sw. The snow blends onto the result.
+   * Requires 0 <= seb_albedo_saturated < surface_albedo_sw, seb_prognostic_enable and
+   * seb_use_radiation_fluxes; not with seb_albedo_from_file, surface_albedo_sw_diffuse or a
+   * land-surface model. Default -1: not given, the albedo does not depend on the soil water.
+   */
+  amrex::Real seb_albedo_saturated = -1.0;
+
+  /**
+   * @brief The snow-free albedo of the land columns for the direct beam depends on the
+   * sun's height mu (ERF_SEBSurfaceAlbedo.H; Yang et al. 2008, Eq. 14): the snow-free
+   * albedo (surface_albedo_sw, the file's map or the wet soil's) is then that for diffuse
+   * light, and the beam's is it times 2.14 / (1 + 1.48 mu), at most 1. The snow blends onto
+   * both. Requires the two-stream model with its shortwave on, seb_prognostic_enable,
+   * seb_use_radiation_fluxes and surface_albedo_sw <= 1 / 2.14; not with
+   * surface_albedo_sw_diffuse or a land-surface model. Default false: one albedo for both.
+   */
+  bool seb_albedo_sun_angle = false;
+
+  /**
    * @brief The longwave emissivity of the ground is, column by column, the EMISS of the
    * wrfinput file in place of the one value surface_emissivity_lw. A wrfinput file written
    * by real.exe holds no EMISS; a wrfout file does. The rules are those of
@@ -607,13 +641,20 @@ public:
    * @brief Noah-MP land-use category (modified IGBP MODIS, 1-20 except the unvegetated 15,
    * 16 and 17, as in NoahmpTable.TBL; see ERF_NoahMPVegetationTable.H) of the vegetated
    * fraction. With it, the surface's moisture
-   * availability comes from a canopy resistance (Jarvis, Noah-MP's parameters RS, RGL, HS,
-   * TOPT, RSMAX) for the vegetated fraction and a bare-soil resistance (Noah-MP's
-   * Sakaguchi-Zeng form, on seb_soil_type) for the rest, each in series with the
+   * availability comes from a canopy resistance (seb_stomatal_resistance: Jarvis on
+   * Noah-MP's parameters RS, RGL, HS, TOPT, RSMAX, or Ball-Berry) for the vegetated
+   * fraction and a bare-soil resistance (Noah-MP's Sakaguchi-Zeng form, on seb_soil_type) for the rest, each in series with the
    * aerodynamic one. Needs seb_surface_layer_uses_moisture and seb_soil_type. 0 (the
    * default): bare soil, the soil's resistance alone (f_veg = 0).
    */
   int seb_vegetation_type = 0;
+
+  /**
+   * @brief Stomatal model of the canopy resistance: jarvis or ball_berry (see
+   * SEBStomatalResistance). Used with seb_vegetation_type; giving it otherwise stops at
+   * start-up. Default jarvis.
+   */
+  SEBStomatalResistance seb_stomatal_resistance = SEBStomatalResistance::Jarvis;
 
   /**
    * @brief The soil of the moisture coupling is, column by column, the STAS category of the
@@ -1249,12 +1290,15 @@ public:
    * - erf.radiation.seb_init_t_deep_from_file (bool, optional, default false)
    * - erf.radiation.seb_init_soil_moisture_from_file (bool, optional, default false)
    * - erf.radiation.seb_albedo_from_file (bool, optional, default false)
+   * - erf.radiation.seb_albedo_saturated (real in [0, surface_albedo_sw), optional, default -1 = not given)
+   * - erf.radiation.seb_albedo_sun_angle (bool, optional, default false; two-stream model only)
    * - erf.radiation.seb_emissivity_from_file (bool, optional, default false)
    * - erf.radiation.seb_surface_layer_uses_moisture (bool, optional, default false)
    * - erf.radiation.seb_soil_moisture_wilt (real, optional, default 0.066, 0 <= wilt < fc)
    * - erf.radiation.seb_soil_moisture_fc (real, optional, default 0.329, wilt < fc <= 1)
    * - erf.radiation.seb_soil_type (int, optional, default 0 = unset; 1-19, a Noah-MP STAS soil category)
    * - erf.radiation.seb_vegetation_type (int, optional, default 0 = unset; 1-20 except 13, 15, 16, 17 and 20 (LAI 0 all year: no vegetation), a Noah-MP MODIS land-use category)
+   * - erf.radiation.seb_stomatal_resistance (string "jarvis"|"ball_berry", optional, default "jarvis"; needs seb_vegetation_type)
    * - erf.radiation.seb_vegetation_fraction (real, optional, default 1, in [0, 1])
    * - erf.radiation.seb_leaf_area_index (real, optional, default from the table at the start date, >= 0)
    * - erf.radiation.seb_leaf_area_index_follows_date (bool, optional, default false; needs seb_vegetation_type and start_datetime; not with seb_leaf_area_index)
@@ -1715,6 +1759,12 @@ public:
    * the soil type has set the field capacity.
    */
   void check_seb_hydrology (amrex::ParmParse& pp);
+
+  /**
+   * @brief Checks of erf.radiation.seb_albedo_saturated and seb_albedo_sun_angle: each stops
+   * the run naming the input, never clamps.
+   */
+  void check_seb_albedo (amrex::ParmParse& pp);
 
   /**
    * @brief Checks of the force-restore snow inputs (ERF_ForceRestoreSnow.H): each stops the

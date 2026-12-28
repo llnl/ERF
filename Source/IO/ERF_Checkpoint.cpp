@@ -890,6 +890,9 @@ ERF::WriteCheckpointFile () const
      // The wrfinput land and soil fields that no land model takes (none for most runs)
      wrf_surface_fields.write_checkpoint(checkpointname, finest_level+1);
 
+    // The maps a level that follows the fire takes its new cells from (erf.regrid_keep_file_maps)
+    for (int lev = 1; lev <= finest_level; ++lev) { write_file_maps(lev, checkpointname); }
+
 #ifdef ERF_USE_FIRE
     // The fire: the engine's state (FireEngine::write_checkpoint), then the
     // coupling's lagged fluxes, on the level the fire grid refines
@@ -1805,11 +1808,13 @@ ERF::ReadCheckpointFile ()
         // would trip the grid-ratio check or VisMF's BoxArray check instead.
         // Refused whichever level the fire grid is on: only level 0 is re-made,
         // but no restart of a fire on a finer level with level 0 re-made has
-        // been tested.
-        if (m_fire_coupler) {
-            unsupported.push_back("the fire model (its fire grid is built from the run's level "
-                                  "boxes and its state is still read onto them; refused whichever "
-                                  "level the fire grid is on)");
+        // been tested. With erf.fire.region the fire grid has boxes of its own,
+        // which do not depend on the level's, and the lagged fluxes on the
+        // level's boxes are copied onto the new ones (FireCoupler::read_checkpoint).
+        if (m_fire_coupler && m_fire_coupler->params().region.empty()) {
+            unsupported.push_back("the fire model without erf.fire.region (its fire grid is built "
+                                  "from the run's level boxes and its state is still read onto them; "
+                                  "refused whichever level the fire grid is on)");
         }
 #endif
 #ifdef ERF_USE_FLOOD
